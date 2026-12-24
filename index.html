@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ベイブレード スコアシート</title>
+<meta name="claude:search" content="ベイブレードの対戦用スコアシート。2人のプレイヤーのフィニッシュ種類をタップして得点を加算する。4点先取モードと無制限モードがあり、ワンタッチでリセットできる。">
+<style>
+:root{color-scheme:dark;--a:#21c8ff;--b:#ff3b5c;--sub:#8b93a7;--line:#262a36;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);background:#000}
+*{box-sizing:border-box}
+body{margin:0;background:#000;color:#fff;font-family:"Avenir Next",system-ui,"Hiragino Sans",sans-serif;-webkit-user-select:none;user-select:none}
+main{max-width:1366px;margin:auto;padding:12px 16px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:#0e1016;border-radius:6px;padding:10px 14px;font-weight:700;touch-action:manipulation}
+button:active{transform:scale(.97)}button:disabled{opacity:.3}
+header{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center}
+.g{display:flex;gap:8px}
+.mode[aria-pressed="true"]{background:#fff;color:#000}
+#msg{text-align:center;font-weight:800;font-size:1.3rem}
+#reset{background:#fff;color:#000}
+#board{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:12px}
+.p{--c:var(--a);display:grid;grid-template-columns:1fr 1fr;gap:8px;align-content:start;min-width:0;padding:12px;border-top:3px solid var(--c);background:linear-gradient(color-mix(in srgb,var(--c) 14%,#000),#000 55%)}
+.p+.p{--c:var(--b)}
+.p input,.p .bt,.p .sp,.p .score{grid-column:1/-1}
+input{width:100%;text-align:center;font-size:1.3rem;font-weight:700;background:none;border:0;-webkit-user-select:text;user-select:text}
+.bt{font-size:.85rem;color:var(--c)}
+.sp{text-align:center;font-size:.8rem;color:var(--sub)}
+.sp b{display:block;font-size:2rem;color:#fff;font-variant-numeric:tabular-nums}
+.score{font-size:min(20vw,34vh);font-weight:900;font-style:italic;text-align:center;line-height:1;color:var(--c);text-shadow:0 0 40px var(--c);font-variant-numeric:tabular-nums}
+.f{display:flex;justify-content:space-between;align-items:center;gap:6px;min-height:68px;border-left:5px solid var(--c);text-align:left}
+.f b{font-size:1.5rem;font-style:italic;color:var(--c);white-space:nowrap}
+ol{columns:3;color:var(--sub);font-size:.85rem;list-style-position:inside;padding:0}
+.p{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media (max-width:700px){main{padding:8px}header{grid-template-columns:1fr 1fr;gap:8px}#msg{grid-row:1;grid-column:1/-1;font-size:1.1rem}header .g{justify-content:center}header button{font-size:.75rem;padding:8px;white-space:nowrap}#board{gap:8px}.p{grid-template-columns:minmax(0,1fr);padding:6px}input{font-size:1rem}.bt{padding:8px 2px;font-size:.75rem}.f{min-height:52px;padding:8px;font-size:.75rem;white-space:nowrap}.f b{font-size:1.1rem}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="g"><button class="mode" data-m="4">4点先取</button><button class="mode" data-m="0">無制限</button></div>
+<div id="msg" aria-live="polite"></div>
+<div class="g"><button id="undo">1つ戻す</button><button id="reset">点数をリセット</button></div>
+</header>
+<div id="board"></div>
+<ol id="log" reversed></ol>
+</main>
+<script>
+const F=[["スピン",1],["オーバー",2],["バースト",2],["エクストリーム",3]];
+const KEY="bey-score";
+let s={m:4,n:["プレイヤー1","プレイヤー2"],h:[]},past=[];
+try{const v=JSON.parse(localStorage.getItem(KEY));if(v&&v.n&&v.h)s=v}catch(e){}
+const $=q=>document.querySelector(q);
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){}};
+const total=i=>s.h.reduce((t,x)=>t+(x[0]===i?F[x[1]][1]:0),0);
+const winner=()=>s.m?[0,1].find(i=>total(i)>=s.m):undefined;
+[0,1].forEach(i=>{
+const d=document.createElement("section");d.className="p";
+d.innerHTML=`<input aria-label="プレイヤー${i+1}の名前" maxlength="12"><div class="score"></div>`+F.map((f,j)=>`<button class="f" data-i="${i}" data-j="${j}"><span>${f[0]}</span><b>+${f[1]}</b></button>`).join("");
+const t=d.querySelector("input");t.value=s.n[i];
+t.oninput=()=>{s.n[i]=t.value;save();draw()};
+$("#board").append(d);
+});
+const name=i=>s.n[i]||"プレイヤー"+(i+1);
+function draw(){
+const w=winner();
+document.querySelectorAll(".score").forEach((e,i)=>e.textContent=total(i));
+document.querySelectorAll(".f").forEach(b=>b.disabled=w!==undefined);
+document.querySelectorAll(".mode").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.m===s.m));
+$("#msg").textContent=w!==undefined?`🏆 ${name(w)}の勝ち！`:s.m?"先に4点で勝ち":"点数は無制限";
+$("#undo").disabled=!past.length;
+const l=$("#log");l.textContent="";
+[...s.h].reverse().forEach(([i,j])=>{const li=document.createElement("li");li.textContent=`${name(i)}：${F[j][0]}フィニッシュ +${F[j][1]}`;l.append(li)});
+}
+function change(fn){past.push(JSON.stringify([s.m,s.h]));fn();save();draw()}
+document.querySelectorAll(".f").forEach(b=>b.onclick=()=>change(()=>s.h.push([+b.dataset.i,+b.dataset.j])));
+document.querySelectorAll(".mode").forEach(b=>b.onclick=()=>{if(+b.dataset.m!==s.m)change(()=>{s.m=+b.dataset.m;s.h=[]})});
+$("#reset").onclick=()=>{if(s.h.length)change(()=>s.h=[])};
+$("#undo").onclick=()=>{if(past.length){[s.m,s.h]=JSON.parse(past.pop());save();draw()}};
+draw();
+
+const SVC="55c40000-f8eb-11ec-b939-0242ac120002",NT="55c4f002-f8eb-11ec-b939-0242ac120002",WR="55c4f001-f8eb-11ec-b939-0242ac120002";
+document.querySelectorAll(".p").forEach((sec,i)=>{
+ const btn=document.createElement("button"),out=document.createElement("div");
+ btn.className="bt";out.className="sp";btn.textContent="バトルパスを接続";out.innerHTML="シュートパワー<b>---</b>最高 ---";
+ sec.querySelector(".score").before(btn,out);
+ let packs={},prev=null,total=null,best=0,wr;
+ let busy=false,timer,err="なし",max="-",seen=new Set(),chars=[];
+ const diag=document.createElement("small");diag.style.cssText="grid-column:1/-1;color:#8b93a7;overflow-wrap:anywhere";sec.append(diag);
+ const report=()=>diag.textContent=`診断 受信:${[...seen].join(" ")||"なし"}／回数:${total??"-"}／本体最高:${max}／エラー:${err}／特性:${chars.join(" ")||"-"}／版3`;
+ const send=c=>wr.writeValue(Uint8Array.of(c)).catch(x=>{err=c.toString(16)+" "+x.message;report()});
+ const wait=()=>new Promise(r=>setTimeout(r,400));
+ const ask=async()=>{if(!wr||busy)return;busy=true;await send(0x51);await wait();await send(0x74);await wait();busy=false};
+ function receive(e){
+  const v=e.target.value;
+  const b=new Uint8Array(v.buffer,v.byteOffset,v.byteLength),id=b[0];
+  seen.add(id.toString(16).toUpperCase()+"("+b.length+")");report();
+  if(b.length<11)return;
+  if(id===0xA0){const t=b[9]|b[10]<<8;if(total!==null&&t!==total)setTimeout(ask,300);total=t;max=b[7]|b[8]<<8;report();return}
+  if(id>=0xB0&&id<=0xB6){packs[id]=b.slice();return}
+  if(id!==0xB7||b.length<17)return;
+  const list=[];let sum=0;
+  for(let k=0xB0;k<=0xB6;k++){const p=packs[k];if(!p)return;
+   for(let n=1;n<17;n++)sum+=p[n];
+   for(let n=0;n<(k===0xB6?2:8);n++)list.push(p[1+n*2]|p[2+n*2]<<8)}
+  const idx=packs[0xB6][11];packs={};
+  if((sum&255)!==b[16]){err="チェックサム不一致";report();return}
+  if(prev){
+   const ch=list.map((x,n)=>x&&x!==prev[n]?n:-1).filter(n=>n>=0);
+   if(ch.length){const n=ch.includes(idx-1)?idx-1:ch[ch.length-1],p=list[n];best=Math.max(best,p);
+    out.innerHTML=`シュートパワー<b>${p}</b>最高 ${best}`}
+  }
+  prev=list;
+ }
+ btn.onclick=async()=>{
+  if(!navigator.bluetooth){alert("このブラウザはBluetooth接続に対応していません。AndroidやPCはChrome、iPhoneはBluefyで開いてください。");return}
+  try{
+   const dev=await navigator.bluetooth.requestDevice({filters:[{name:"BEYBLADE_TOOL01"}],optionalServices:[SVC]});
+   btn.textContent="接続中…";
+   const sv=await(await dev.gatt.connect()).getPrimaryService(SVC);
+   const nt=await sv.getCharacteristic(NT);wr=await sv.getCharacteristic(WR);
+   packs={};prev=null;total=null;
+   nt.addEventListener("characteristicvaluechanged",receive);await nt.startNotifications();
+   try{chars=(await sv.getCharacteristics()).map(c=>c.uuid.slice(4,8)+":"+["read","write","writeWithoutResponse","notify","indicate"].filter(k=>c.properties[k]).join(","))}catch(x){chars=["一覧取得不可"]}
+   dev.ongattserverdisconnected=()=>{clearInterval(timer);btn.textContent="切断されました（タップで再接続）"};
+   btn.textContent="接続済み";busy=false;await ask();clearInterval(timer);timer=setInterval(ask,2000);report();
+  }catch(x){btn.textContent="接続できませんでした（もう一度）";err=x.message;report()}
+ };
+});
+</script>
+</body>
+</html>
