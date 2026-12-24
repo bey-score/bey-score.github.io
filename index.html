@@ -29,7 +29,8 @@ input{width:100%;text-align:center;font-size:1.3rem;font-weight:700;background:n
 .score{font-size:min(20vw,34vh);font-weight:900;font-style:italic;text-align:center;line-height:1;color:var(--c);text-shadow:0 0 40px var(--c);font-variant-numeric:tabular-nums}
 .f{display:flex;justify-content:space-between;align-items:center;gap:6px;min-height:68px;border-left:5px solid var(--c);text-align:left}
 .f b{font-size:1.5rem;font-style:italic;color:var(--c);white-space:nowrap}
-ol{columns:3;color:var(--sub);font-size:.85rem;list-style-position:inside;padding:0}
+ol{color:#fff;font-size:1.3rem;font-weight:700;line-height:2;padding-left:2em}
+#save,#copy{width:100%;margin-top:12px}details{border:1px solid var(--line);border-radius:6px;padding:10px;margin-top:8px;white-space:pre-line;line-height:1.8}
 .p{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 @media (max-width:700px){main{padding:8px}header{grid-template-columns:1fr 1fr;gap:8px}#msg{grid-row:1;grid-column:1/-1;font-size:1.1rem}header .g{justify-content:center}header button{font-size:.75rem;padding:8px;white-space:nowrap}#board{gap:8px}.p{grid-template-columns:minmax(0,1fr);padding:6px}input{font-size:1rem}.bt{padding:8px 2px;font-size:.75rem}.f{min-height:52px;padding:8px;font-size:.75rem;white-space:nowrap}.f b{font-size:1.1rem}}
 </style>
@@ -42,7 +43,11 @@ ol{columns:3;color:var(--sub);font-size:.85rem;list-style-position:inside;paddin
 <div class="g"><button id="undo">1つ戻す</button><button id="reset">点数をリセット</button></div>
 </header>
 <div id="board"></div>
-<ol id="log" reversed></ol>
+<button id="save">この試合を保存</button>
+<ol id="log"></ol>
+<h2>保存した試合</h2>
+<div id="recs"></div>
+<button id="copy">全記録をコピー</button>
 </main>
 <script>
 const F=[["スピン",1],["オーバー",2],["バースト",2],["エクストリーム",3]];
@@ -69,14 +74,31 @@ document.querySelectorAll(".mode").forEach(b=>b.setAttribute("aria-pressed",+b.d
 $("#msg").textContent=w!==undefined?`🏆 ${name(w)}の勝ち！`:s.m?"先に4点で勝ち":"点数は無制限";
 $("#undo").disabled=!past.length;
 const l=$("#log");l.textContent="";
-[...s.h].reverse().forEach(([i,j])=>{const li=document.createElement("li");li.textContent=`${name(i)}：${F[j][0]}フィニッシュ +${F[j][1]}`;l.append(li)});
+lines().forEach(x=>{const li=document.createElement("li");li.textContent=x;l.append(li)});
+$("#save").disabled=!s.h.length;$("#save").textContent="この試合を保存";
 }
+const lines=()=>{const t=[0,0];return s.h.map(([i,j])=>{t[i]+=F[j][1];return `${name(i)}：${F[j][0]} +${F[j][1]}（${t[0]} - ${t[1]}）`})};
+const RK="bey-records";let recs=[];
+try{recs=JSON.parse(localStorage.getItem(RK))||[]}catch(e){}
+const head=r=>`${r.d}　${r.a} ${r.x} - ${r.y} ${r.b}`;
+const store=()=>{try{localStorage.setItem(RK,JSON.stringify(recs));return true}catch(e){return false}};
+function list(){
+const box=$("#recs");box.textContent=recs.length?"":"まだありません";$("#copy").disabled=!recs.length;
+recs.forEach((r,k)=>{const d=document.createElement("details"),m=document.createElement("summary"),p=document.createElement("div"),x=document.createElement("button");
+m.textContent=head(r);p.textContent=r.log.join("\n");x.textContent="削除";
+x.onclick=()=>{if(x.textContent==="削除"){x.textContent="もう一度タップで削除";return}recs.splice(k,1);store();list()};
+d.append(m,p,x);box.append(d)});
+}
+$("#save").onclick=()=>{
+recs.unshift({d:new Date().toLocaleString("ja-JP",{dateStyle:"short",timeStyle:"short"}),a:name(0),b:name(1),x:total(0),y:total(1),log:lines()});
+const ok=store();list();$("#save").textContent=ok?"保存しました":"保存できませんでした（コピーしてください）";$("#save").disabled=true};
+$("#copy").onclick=async()=>{try{await navigator.clipboard.writeText(recs.map(r=>head(r)+"\n"+r.log.join("\n")).join("\n\n"));$("#copy").textContent="コピーしました"}catch(e){$("#copy").textContent="コピーできませんでした"}};
 function change(fn){past.push(JSON.stringify([s.m,s.h]));fn();save();draw()}
 document.querySelectorAll(".f").forEach(b=>b.onclick=()=>change(()=>s.h.push([+b.dataset.i,+b.dataset.j])));
 document.querySelectorAll(".mode").forEach(b=>b.onclick=()=>{if(+b.dataset.m!==s.m)change(()=>{s.m=+b.dataset.m;s.h=[]})});
 $("#reset").onclick=()=>{if(s.h.length)change(()=>s.h=[])};
 $("#undo").onclick=()=>{if(past.length){[s.m,s.h]=JSON.parse(past.pop());save();draw()}};
-draw();
+draw();list();
 
 const SVC="55c40000-f8eb-11ec-b939-0242ac120002",NT="55c4f002-f8eb-11ec-b939-0242ac120002",WR="55c4f001-f8eb-11ec-b939-0242ac120002";
 document.querySelectorAll(".p").forEach((sec,i)=>{
@@ -85,7 +107,7 @@ document.querySelectorAll(".p").forEach((sec,i)=>{
  sec.querySelector(".score").before(btn,out);
  let packs={},prev=null,total=null,best=0,wr;
  let busy=false,timer,err="なし",max="-",seen=new Set(),chars=[];
- const diag=document.createElement("small");diag.style.cssText="grid-column:1/-1;color:#8b93a7;overflow-wrap:anywhere";sec.append(diag);
+ const diag=document.createElement("small");diag.style.cssText="grid-column:1/-1;color:#8b93a7;overflow-wrap:anywhere";
  const report=()=>diag.textContent=`診断 受信:${[...seen].join(" ")||"なし"}／回数:${total??"-"}／本体最高:${max}／エラー:${err}／特性:${chars.join(" ")||"-"}／版3`;
  const send=c=>wr.writeValue(Uint8Array.of(c)).catch(x=>{err=c.toString(16)+" "+x.message;report()});
  const wait=()=>new Promise(r=>setTimeout(r,400));
