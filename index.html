@@ -110,7 +110,6 @@ draw();list();
 const SVC="55c40000-f8eb-11ec-b939-0242ac120002",NT="55c4f002-f8eb-11ec-b939-0242ac120002",WR="55c4f001-f8eb-11ec-b939-0242ac120002";
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const limit=(p,ms)=>Promise.race([p,sleep(ms).then(()=>{throw new Error("時間切れ")})]);
-let looping=false,picking=false;
 const slots=[...document.querySelectorAll(".p")].map((sec,i)=>{
  const btn=document.createElement("button"),out=document.createElement("div");
  btn.className="bt";out.className="sp";btn.textContent="バトルパスを接続";out.innerHTML="シュートパワー<b>---</b>最高 ---";
@@ -136,47 +135,24 @@ const slots=[...document.querySelectorAll(".p")].map((sec,i)=>{
   const last=s.h[s.h.length-1];
   if(last&&last[2+i]==null&&shot[i]==null&&Date.now()-last[4]<15000){last[2+i]=p;save();draw()}else shot[i]=p;
  };
+ let wr,timer,busy=false;
+ const send=c=>wr.writeValue(Uint8Array.of(c)).catch(()=>{});
+ const ask=async()=>{if(!wr||busy)return;busy=true;await send(0x51);await sleep(400);await send(0x74);await sleep(400);busy=false};
  btn.onclick=async()=>{
   if(!navigator.bluetooth){alert("このブラウザはBluetooth接続に対応していません。iPadはBluefyで開いてください。");return}
-  picking=true;
   try{
    const dev=await navigator.bluetooth.requestDevice({filters:[{name:"BEYBLADE_TOOL01"}],optionalServices:[SVC]});
-   if(slots.some(o=>o!==S&&o.dev&&o.dev.id===dev.id))btn.textContent="もう片方と同じ機器です。別の方を選んでください";
-   else{S.dev=dev;S.prev=null;btn.textContent="接続中…";loop()}
+   btn.textContent="接続中…";
+   const sv=await(await dev.gatt.connect()).getPrimaryService(SVC);
+   const nt=await sv.getCharacteristic(NT);wr=await sv.getCharacteristic(WR);
+   S.packs={};S.prev=null;
+   nt.addEventListener("characteristicvaluechanged",S.receive);await nt.startNotifications();
+   dev.ongattserverdisconnected=()=>{clearInterval(timer);btn.textContent="切断されました（タップで再接続）"};
+   btn.textContent="接続済み";busy=false;await ask();clearInterval(timer);timer=setInterval(ask,2000);
   }catch(e){btn.textContent="接続できませんでした（もう一度）"}
-  picking=false;
  };
  return S;
 });
-const drop=S=>{if(S.dev&&S.dev.gatt.connected)S.dev.gatt.disconnect()};
-async function read(S){
- if(!S.dev.gatt.connected){
-  const sv=await limit((await limit(S.dev.gatt.connect(),6000)).getPrimaryService(SVC),4000);
-  const nt=await sv.getCharacteristic(NT);S.wr=await sv.getCharacteristic(WR);
-  nt.addEventListener("characteristicvaluechanged",S.receive);
-  await limit(nt.startNotifications(),4000);
- }
- S.packs={};S.done=false;
- await S.wr.writeValue(Uint8Array.of(0x51));await sleep(400);
- await S.wr.writeValue(Uint8Array.of(0x74));
- for(let n=0;n<30&&!S.done;n++)await sleep(100);
- if(!S.done)throw new Error("応答なし");
-}
-async function loop(){
- if(looping)return;looping=true;
- for(;;){
-  const on=slots.filter(S=>S.dev);
-  for(const S of on){
-   while(picking)await sleep(300);
-   slots.filter(o=>o!==S).forEach(drop);
-   await sleep(300);
-   try{await read(S);S.btn.textContent=on.length>1?"接続済み（交互に読み取り）":"接続済み"}
-   catch(e){S.btn.textContent="再接続中…（電源を確認）";drop(S)}
-   if(on.length>1)drop(S);
-  }
-  await sleep(on.length>1?100:1500);
- }
-}
 </script>
 </body>
 </html>
