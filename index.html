@@ -101,64 +101,82 @@ recs.unshift({t:$("#ttl").value.trim(),f:s.f||(s.m?"1ベイ":"無制限"),d:new 
 const ok=store();list();$("#ttl").value="";$("#save").textContent=ok?"保存しました":"保存できませんでした（コピーしてください）";$("#save").disabled=true};
 $("#copy").onclick=async()=>{try{await navigator.clipboard.writeText(recs.map(r=>head(r)+"\n"+r.log.join("\n")).join("\n\n"));$("#copy").textContent="コピーしました"}catch(e){$("#copy").textContent="コピーできませんでした"}};
 function change(fn){past.push(JSON.stringify([s.m,s.h,shot,s.f]));fn();save();draw()}
-document.querySelectorAll(".f").forEach(b=>b.onclick=()=>change(()=>{s.h.push([+b.dataset.i,+b.dataset.j,shot[0],shot[1]]);shot=[null,null]}));
+document.querySelectorAll(".f").forEach(b=>b.onclick=()=>change(()=>{s.h.push([+b.dataset.i,+b.dataset.j,shot[0],shot[1],Date.now()]);shot=[null,null]}));
 document.querySelectorAll(".mode").forEach(b=>b.onclick=()=>{if(b.textContent!==(s.f||(s.m?"1ベイ":"無制限")))change(()=>{s.f=b.textContent;s.m=+b.dataset.m;s.h=[]})});
 $("#reset").onclick=()=>{shot=[null,null];if(s.h.length)change(()=>s.h=[])};
 $("#undo").onclick=()=>{if(past.length){const [m,l,o,f]=JSON.parse(past.pop());s.f=f;s.m=m;s.h=l;shot=shot.map((v,i)=>v??o[i]);save();draw()}};
 draw();list();
 
 const SVC="55c40000-f8eb-11ec-b939-0242ac120002",NT="55c4f002-f8eb-11ec-b939-0242ac120002",WR="55c4f001-f8eb-11ec-b939-0242ac120002";
-document.querySelectorAll(".p").forEach((sec,i)=>{
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const limit=(p,ms)=>Promise.race([p,sleep(ms).then(()=>{throw new Error("時間切れ")})]);
+let looping=false,picking=false;
+const slots=[...document.querySelectorAll(".p")].map((sec,i)=>{
  const btn=document.createElement("button"),out=document.createElement("div");
  btn.className="bt";out.className="sp";btn.textContent="バトルパスを接続";out.innerHTML="シュートパワー<b>---</b>最高 ---";
  sec.querySelector(".score").before(btn,out);
- let packs={},prev=null,total=null,best=0,wr;
- let busy=false,timer,err="なし",max="-",seen=new Set(),chars=[],count=0,did='-';
- const diag=document.createElement("small");diag.style.cssText="grid-column:1/-1;color:#8b93a7;overflow-wrap:anywhere";
- sec.append(diag);
- const report=()=>diag.textContent=`機器:${did}／受信数:${count}／診断 受信:${[...seen].join(" ")||"なし"}／回数:${total??"-"}／本体最高:${max}／エラー:${err}／特性:${chars.join(" ")||"-"}／版3`;
- const send=c=>wr.writeValue(Uint8Array.of(c)).catch(x=>{err=c.toString(16)+" "+x.message;report()});
- const wait=()=>new Promise(r=>setTimeout(r,400));
- const ask=async()=>{if(!wr||busy)return;busy=true;await send(0x51);await wait();await send(0x74);await wait();busy=false};
- function receive(e){
-  const v=e.target.value;
-  const b=new Uint8Array(v.buffer,v.byteOffset,v.byteLength),id=b[0];
-  count++;seen.add(id.toString(16).toUpperCase()+"("+b.length+")");report();
-  if(b.length<11)return;
-  if(id===0xA0){const t=b[9]|b[10]<<8;if(total!==null&&t!==total)setTimeout(ask,300);total=t;max=b[7]|b[8]<<8;report();return}
-  if(id>=0xB0&&id<=0xB6){packs[id]=b.slice();return}
-  if(id!==0xB7||b.length<17)return;
-  const list=[];let sum=0;
+ const S={btn,dev:null,wr:null,prev:null,best:0,packs:{},done:false};
+ S.receive=e=>{
+  const v=e.target.value,b=new Uint8Array(v.buffer,v.byteOffset,v.byteLength),id=b[0];
+  if(b.length<17)return;
+  if(id>=0xB0&&id<=0xB6){S.packs[id]=b.slice();return}
+  if(id!==0xB7)return;
+  const list=[],packs=S.packs;let sum=0;S.packs={};
   for(let k=0xB0;k<=0xB6;k++){const p=packs[k];if(!p)return;
    for(let n=1;n<17;n++)sum+=p[n];
    for(let n=0;n<(k===0xB6?2:8);n++)list.push(p[1+n*2]|p[2+n*2]<<8)}
-  const idx=packs[0xB6][11];packs={};
-  if((sum&255)!==b[16]){err="チェックサム不一致";report();return}
-  if(prev){
-   const ch=list.map((x,n)=>x&&x!==prev[n]?n:-1).filter(n=>n>=0);
-   if(ch.length){const n=ch.includes(idx-1)?idx-1:ch[ch.length-1],p=list[n];best=Math.max(best,p);shot[i]=p;
-    out.innerHTML=`シュートパワー<b>${p}</b>最高 ${best}`}
-  }
-  prev=list;
- }
+  if((sum&255)!==b[16])return;
+  const idx=packs[0xB6][11],prev=S.prev;S.prev=list;S.done=true;
+  if(!prev)return;
+  const ch=list.map((x,n)=>x&&x!==prev[n]?n:-1).filter(n=>n>=0);
+  if(!ch.length)return;
+  const p=list[ch.includes(idx-1)?idx-1:ch[ch.length-1]];
+  S.best=Math.max(S.best,p);out.innerHTML=`シュートパワー<b>${p}</b>最高 ${S.best}`;
+  // 直前のバトルに値がなければ、遅れて届いた値をそこに入れる
+  const last=s.h[s.h.length-1];
+  if(last&&last[2+i]==null&&shot[i]==null&&Date.now()-last[4]<15000){last[2+i]=p;save();draw()}else shot[i]=p;
+ };
  btn.onclick=async()=>{
-  if(!navigator.bluetooth){alert("このブラウザはBluetooth接続に対応していません。AndroidやPCはChrome、iPhoneはBluefyで開いてください。");return}
+  if(!navigator.bluetooth){alert("このブラウザはBluetooth接続に対応していません。iPadはBluefyで開いてください。");return}
+  picking=true;
   try{
    const dev=await navigator.bluetooth.requestDevice({filters:[{name:"BEYBLADE_TOOL01"}],optionalServices:[SVC]});
-   did=String(dev.id).slice(0,8);
-   if(Object.entries(window.bp||{}).some(([k,v])=>+k!==i&&v===dev.id)){btn.textContent="もう片方と同じ機器です。別の方を選んでください";return}
-   (window.bp=window.bp||{})[i]=dev.id;
-   btn.textContent="接続中…";
-   const sv=await(await dev.gatt.connect()).getPrimaryService(SVC);
-   const nt=await sv.getCharacteristic(NT);wr=await sv.getCharacteristic(WR);
-   packs={};prev=null;total=null;
-   nt.addEventListener("characteristicvaluechanged",receive);await nt.startNotifications();
-   try{chars=(await sv.getCharacteristics()).map(c=>c.uuid.slice(4,8)+":"+["read","write","writeWithoutResponse","notify","indicate"].filter(k=>c.properties[k]).join(","))}catch(x){chars=["一覧取得不可"]}
-   dev.ongattserverdisconnected=()=>{clearInterval(timer);btn.textContent="切断されました（タップで再接続）"};
-   btn.textContent="接続済み";busy=false;await ask();clearInterval(timer);timer=setInterval(ask,2000);report();
-  }catch(x){btn.textContent="接続できませんでした（もう一度）";err=x.message;report()}
+   if(slots.some(o=>o!==S&&o.dev&&o.dev.id===dev.id))btn.textContent="もう片方と同じ機器です。別の方を選んでください";
+   else{S.dev=dev;S.prev=null;btn.textContent="接続中…";loop()}
+  }catch(e){btn.textContent="接続できませんでした（もう一度）"}
+  picking=false;
  };
+ return S;
 });
+const drop=S=>{if(S.dev&&S.dev.gatt.connected)S.dev.gatt.disconnect()};
+async function read(S){
+ if(!S.dev.gatt.connected){
+  const sv=await limit((await limit(S.dev.gatt.connect(),6000)).getPrimaryService(SVC),4000);
+  const nt=await sv.getCharacteristic(NT);S.wr=await sv.getCharacteristic(WR);
+  nt.addEventListener("characteristicvaluechanged",S.receive);
+  await limit(nt.startNotifications(),4000);
+ }
+ S.packs={};S.done=false;
+ await S.wr.writeValue(Uint8Array.of(0x51));await sleep(400);
+ await S.wr.writeValue(Uint8Array.of(0x74));
+ for(let n=0;n<30&&!S.done;n++)await sleep(100);
+ if(!S.done)throw new Error("応答なし");
+}
+async function loop(){
+ if(looping)return;looping=true;
+ for(;;){
+  const on=slots.filter(S=>S.dev);
+  for(const S of on){
+   while(picking)await sleep(300);
+   slots.filter(o=>o!==S).forEach(drop);
+   await sleep(300);
+   try{await read(S);S.btn.textContent=on.length>1?"接続済み（交互に読み取り）":"接続済み"}
+   catch(e){S.btn.textContent="再接続中…（電源を確認）";drop(S)}
+   if(on.length>1)drop(S);
+  }
+  await sleep(on.length>1?100:1500);
+ }
+}
 </script>
 </body>
 </html>
