@@ -45,7 +45,7 @@ header{grid-template-columns:1fr auto}header .g:first-child{grid-column:1/-1;jus
 <header>
 <div class="g"><button class="mode" data-m="4">1ベイ</button><button class="mode" data-m="4">3on3</button><button class="mode" data-m="4">3to1</button><button class="mode" data-m="4">5G</button><button class="mode" data-m="0">無制限</button></div>
 <div id="msg" aria-live="polite"></div>
-<div class="g"><button id="undo">1つ戻す</button><button id="reset">点数をリセット</button></div>
+<div class="g"><button id="swap">左右入替</button><button id="undo">1つ戻す</button><button id="reset">点数をリセット</button></div>
 </header>
 <div id="board"></div>
 <input id="ttl" maxlength="40" placeholder="タイトル（任意）例：決勝戦" aria-label="試合のタイトル">
@@ -114,7 +114,7 @@ const slots=[...document.querySelectorAll(".p")].map((sec,i)=>{
  const btn=document.createElement("button"),out=document.createElement("div");
  btn.className="bt";out.className="sp";btn.textContent="バトルパスを接続";out.innerHTML="シュートパワー<b>---</b>最高 ---";
  sec.querySelector(".score").before(btn,out);
- const S={btn,dev:null,wr:null,prev:null,best:0,packs:{},done:false};
+ const S={i,out,btn,dev:null,wr:null,prev:null,best:0,packs:{},done:false};
  S.receive=e=>{
   const v=e.target.value,b=new Uint8Array(v.buffer,v.byteOffset,v.byteLength),id=b[0];
   if(b.length<17)return;
@@ -133,7 +133,7 @@ const slots=[...document.querySelectorAll(".p")].map((sec,i)=>{
   S.best=Math.max(S.best,p);out.innerHTML=`シュートパワー<b>${p}</b>最高 ${S.best}`;
   // 直前のバトルに値がなければ、遅れて届いた値をそこに入れる
   const last=s.h[s.h.length-1];
-  if(last&&last[2+i]==null&&shot[i]==null&&Date.now()-last[4]<15000){last[2+i]=p;save();draw()}else shot[i]=p;
+  const k=S.i;if(last&&last[2+k]==null&&shot[k]==null&&Date.now()-last[4]<15000){last[2+k]=p;save();draw()}else shot[k]=p;
  };
  let wr,timer,busy=false;
  const send=c=>wr.writeValue(Uint8Array.of(c)).catch(()=>{});
@@ -153,6 +153,12 @@ const slots=[...document.querySelectorAll(".p")].map((sec,i)=>{
  };
  return S;
 });
+// 接続はそのままで、バトルパスの担当を左右入れ替える
+$("#swap").onclick=()=>{
+ const secs=document.querySelectorAll(".p");
+ slots.forEach(S=>{S.i=1-S.i;secs[S.i].querySelector(".score").before(S.btn,S.out)});
+ shot.reverse();
+};
 </script>
 </body>
 </html>
